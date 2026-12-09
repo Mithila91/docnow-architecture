@@ -1,7 +1,7 @@
 # Platform Decision: Web · PWA · App Store
 
 > **Status: Open for team decision**  
-> **Needs input from:** Product · Engineering · Marketing  
+> **Needs input from:** Team
 > **Decision required before:** Development kickoff
 
 ---

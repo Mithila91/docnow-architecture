@@ -1,7 +1,7 @@
 # DocNow — Architecture Diagrams & Data Flow
 
 > All diagrams use ASCII art for portability. Best viewed in a monospace font.
-> Updated: web app (Next.js) for both desktop and mobile browser.
+> Updated: web app (Next.js) for both desktop and mobile browser. PWA + Capacitor for App Store.
 
 ---
 
@@ -10,15 +10,16 @@
 1. [System Overview — All Components](#1-system-overview)
 2. [Auth Flow — Patient Login](#2-auth-flow--patient)
 3. [Auth Flow — Doctor Login](#3-auth-flow--doctor)
-4. [Patient Booking Flow](#4-patient-booking-flow)
-5. [Doctor Consultation Flow](#5-doctor-consultation-flow)
-6. [Video Call Setup Flow](#6-video-call-setup-flow)
-7. [Payment Flow (Telr / Stripe)](#7-payment-flow)
-8. [File Upload Flow (Images / Documents)](#8-file-upload-flow)
-9. [Notification Flow](#9-notification-flow)
-10. [Data Storage Map](#10-data-storage-map)
-11. [Infrastructure & Containers](#11-infrastructure--containers)
-12. [UAE Compliance Flow](#12-uae-compliance-flow)
+4. [Patient Booking Flow — Resident](#4-patient-booking-flow--resident)
+5. [Tourist Booking Flow](#5-tourist-booking-flow)
+6. [Doctor Consultation Flow](#6-doctor-consultation-flow)
+7. [Video Call Setup Flow](#7-video-call-setup-flow)
+8. [Payment Flow (Telr / Stripe)](#8-payment-flow)
+9. [File Upload Flow (Images / Documents)](#9-file-upload-flow)
+10. [Notification Flow](#10-notification-flow)
+11. [Data Storage Map](#11-data-storage-map)
+12. [Infrastructure & Containers](#12-infrastructure--containers)
+13. [UAE Compliance Flow](#13-uae-compliance-flow)
 
 ---
 
@@ -27,13 +28,16 @@
 ```
   USERS
   ─────────────────────────────────────────────────────────────────────
-  [ Patient ]          [ Doctor ]           [ Admin ]
-  Desktop/Mobile       Desktop/Mobile       Desktop Only
-  Browser              Browser              Browser
-       │                    │                    │
-       └────────────────────┴────────────────────┘
+  [ Resident Patient ]  [ Tourist Patient ]  [ Doctor ]   [ Admin ]
+  UAE resident /        Visiting the UAE     Desktop /    Desktop
+  expat                 Passport holder      Mobile       Only
+  Desktop / Mobile      Desktop / Mobile     Browser      Browser
+  Browser / PWA /       Browser / PWA
+  Capacitor App
+       │                    │                    │             │
+       └────────────────────┴────────────────────┴─────────────┘
                             │
-                            │  HTTPS
+                            │  HTTPS / WSS
                             ▼
   ─────────────────────────────────────────────────────────────────────
   EDGE LAYER
@@ -49,9 +53,10 @@
   ┌───────────────────────────────────────────────────────────────────┐
   │                   NEXT.JS WEB APPLICATION                         │
   │   docnow.ae  ·  App Router (SSR + SSG)  ·  TypeScript             │
+  │   PWA (installable)  ·  Capacitor wrapper → App Store (Phase 2)   │
   │                                                                   │
   │   /               → Marketing (SSG)                               │
-  │   /book/*         → Patient booking flow (SSR, auth-gated)        │
+  │   /book/*         → Booking flow — resident & tourist paths       │
   │   /waiting-room   → Queue status (realtime)                       │
   │   /my-visits      → Patient history                               │
   │   /doctor/*       → Doctor dashboard + call room                  │
@@ -68,8 +73,8 @@
   │   AUTH      │  │ CONSULTATION │  │   PAYMENT    │  │  DOCTOR    │
   │  SERVICE    │  │   SERVICE    │  │   SERVICE    │  │  SERVICE   │
   │             │  │              │  │              │  │            │
-  │ JWT tokens  │  │ Booking      │  │ Telr/Stripe  │  │ Profiles   │
-  │ Sessions    │  │ Queue        │  │ Invoices     │  │ Licensing  │
+  │ JWT tokens  │  │ Booking      │  │ Telr (AED)   │  │ Profiles   │
+  │ Sessions    │  │ Queue        │  │ Stripe (intl)│  │ Licensing  │
   │ MFA / OTP   │  │ Claiming     │  │ Refunds      │  │ Slots      │
   │ UAE Pass    │  │ Completion   │  │ BNPL         │  │ Approval   │
   └─────────────┘  └──────────────┘  └──────────────┘  └────────────┘
@@ -83,6 +88,13 @@
   │ Prescr.     │  │ SMS          │  │ Image resize │  │ Analytics  │
   │ Summaries   │  │ Push notifs  │  │ PDF gen      │  │ PDPL req.  │
   └─────────────┘  └──────────────┘  └──────────────┘  └────────────┘
+
+  ┌──────────────────────────────────────────────────────────────────┐
+  │   REALTIME SERVICE                                               │
+  │   WebSocket server  ·  subscribes to Redis Pub/Sub               │
+  │   pushes live events to connected browsers / apps                │
+  │   (queue position · doctor claimed · call status · admin alerts) │
+  └──────────────────────────────────────────────────────────────────┘
               │             │              │
               └─────────────┴──────────────┘
                             │
@@ -253,7 +265,7 @@
 
 ---
 
-## 4. Patient Booking Flow
+## 4. Patient Booking Flow — Resident
 
 ```
   ┌─────────────────────────────────────────────────────────────────┐
@@ -351,7 +363,7 @@
        │                 │
        ▼                 ▼
   Webhook fires     Redirect →
-  (see flow 7)      /book/payment
+  (see flow 8)      /book/payment
                     "Payment declined,
                      please try again"
        │
@@ -378,12 +390,175 @@
   └─────────────────────────────────────────────────────────────────┘
               │
               ▼
-  VIDEO CALL  (see Flow 6)
+  VIDEO CALL  (see Flow 7)
 ```
 
 ---
 
-## 5. Doctor Consultation Flow
+## 5. Tourist Booking Flow
+
+```
+  CONTEXT: Tourist = visitor to the UAE with a passport (not Emirates ID).
+  No UAE Pass. No local insurance. May have an international phone number.
+  Likely paying by international credit card. Needs documents emailed
+  since they may leave the UAE soon after the consultation.
+
+  ─────────────────────────────────────────────────────────────────────
+  HOW A TOURIST FINDS DOCNOW
+  ─────────────────────────────────────────────────────────────────────
+
+  Google: "see a doctor dubai tourist"
+  Hotel concierge recommendation
+  Dubai Tourism / Visit Dubai partnership link
+  Dubai Airport information screen / QR code
+        │
+        ▼
+  docnow.ae  (English by default, language toggle available)
+
+  ─────────────────────────────────────────────────────────────────────
+  REGISTRATION  (first visit)
+  ─────────────────────────────────────────────────────────────────────
+
+  ┌─────────────────────────────────────────────────────────────────┐
+  │   REGISTER  (/register)                                         │
+  │                                                                 │
+  │   [ First name ]  [ Last name ]                                 │
+  │   [ Email address ]                                             │
+  │   [ Password ]                                                  │
+  │                                                                 │
+  │   No UAE Pass option shown  ← tourists don't have UAE Pass      │
+  │   No Emirates ID field      ← shown only after ID type selected │
+  └─────────────────────────────────────────────────────────────────┘
+              │
+              │  POST /api/auth/register
+              ▼
+  ┌─────────────────────────────────────────────────────────────────┐
+  │   Auth Service                                                  │
+  │   Creates account  →  sends email verification link             │
+  │   role = "patient",  patient_type = "tourist"                   │
+  └─────────────────────────────────────────────────────────────────┘
+              │
+              ▼
+  Email verified  →  Redirect to /book
+
+  ─────────────────────────────────────────────────────────────────
+  BOOKING FLOW  (tourist-specific differences highlighted)
+  ─────────────────────────────────────────────────────────────────
+
+  ┌─────────────────────────────────────────────────────────────────┐
+  │   STEP 1: MEDICAL REASON  (/book/reason)                        │
+  │   Same as resident flow                                         │
+  │   ☑ Consent to telehealth                                       │
+  │   ☑ Not an emergency  (UAE 998)                                 │
+  │   ☑ Privacy policy                                              │
+  └─────────────────────────────────────────────────────────────────┘
+              │
+              ▼
+  ┌─────────────────────────────────────────────────────────────────┐
+  │   STEP 2: PATIENT DETAILS  (/book/details)                      │
+  │                                                                 │
+  │   First name / Last name                                        │
+  │   Date of birth                                                 │
+  │   Nationality  [ dropdown — country selector ]                  │
+  │   Phone number  (international format, any country code)        │
+  │                                                                 │
+  │   ID type:  ○ Emirates ID   ● Passport  ← tourist selects this  │
+  │   Passport number:  [ AB1234567 ]                               │
+  │   Passport expiry:  [ MM/YYYY ]  ← checked for validity        │
+  │                                                                 │
+  │   Known allergies (optional)                                    │
+  └─────────────────────────────────────────────────────────────────┘
+              │
+              ▼
+  ┌─────────────────────────────────────────────────────────────────┐
+  │   STEP 3: PAYMENT  (/book/payment)                              │
+  │                                                                 │
+  │   Summary:                                                      │
+  │   General consultation              AED 249                     │
+  │   ─────────────────────────────────────────                     │
+  │   Total                             AED 249                     │
+  │                                                                 │
+  │   Pay with:                                                     │
+  │   [ Credit/Debit Card  (Stripe — international cards) ]         │
+  │   [ Apple Pay / Google Pay ]                                    │
+  │                                                                 │
+  │   ✕ Tabby / Tamara NOT shown  ← BNPL requires UAE residence     │
+  │   ✕ Insurance NOT shown       ← tourist has no UAE insurance    │
+  └─────────────────────────────────────────────────────────────────┘
+              │
+              │  Payment routed to Stripe (not Telr)
+              │  Stripe handles international cards better
+              ▼
+  ┌─────────────────────────────────────────────────────────────────┐
+  │   STEP 4: WAITING ROOM  (/waiting-room)                         │
+  │   Same as resident — realtime queue position via WebSocket      │
+  └─────────────────────────────────────────────────────────────────┘
+              │
+              │  Doctor claims → video call → consultation completes
+              ▼
+  ─────────────────────────────────────────────────────────────────
+  POST-CONSULTATION  (tourist-specific)
+  ─────────────────────────────────────────────────────────────────
+
+  ┌─────────────────────────────────────────────────────────────────┐
+  │   Medical Records Service — tourist output package              │
+  │                                                                 │
+  │   1. Visit summary PDF  (EN)                                    │
+  │   2. Prescription PDF   (EN + generic drug names)               │
+  │      ┌─────────────────────────────────────────────────────┐   │
+  │      │  Prescription includes:                             │   │
+  │      │  · Doctor name + DHA license number                 │   │
+  │      │  · "Valid at UAE pharmacies"                        │   │
+  │      │  · QR code linking to verified prescription         │   │
+  │      │  · Generic drug names (not just UAE brand names)    │   │
+  │      └─────────────────────────────────────────────────────┘   │
+  │   3. Invoice PDF  (for travel insurance claims)                 │
+  │   4. All three emailed immediately  ← tourist may leave UAE     │
+  │      before they log back in to download                        │
+  └─────────────────────────────────────────────────────────────────┘
+              │
+              ▼
+  ┌─────────────────────────────────────────────────────────────────┐
+  │   POST-VISIT EMAIL  (sent within 2 minutes of completion)       │
+  │                                                                 │
+  │   Subject: "Your DocNow consultation summary"                   │
+  │                                                                 │
+  │   · Visit summary  (attached PDF)                               │
+  │   · Prescription   (attached PDF, if issued)                    │
+  │   · Invoice        (attached PDF — for insurance reimbursement) │
+  │   · Nearest pharmacy finder link  (Dubai / UAE)                 │
+  │   · "Need a follow-up? Book again at docnow.ae"                 │
+  │   · Support contact                                             │
+  └─────────────────────────────────────────────────────────────────┘
+
+  ─────────────────────────────────────────────────────────────────
+  TOURIST vs RESIDENT — KEY DIFFERENCES SUMMARY
+  ─────────────────────────────────────────────────────────────────
+
+  ┌────────────────────────┬──────────────────┬────────────────────┐
+  │                        │ Resident         │ Tourist            │
+  ├────────────────────────┼──────────────────┼────────────────────┤
+  │ Login option           │ Email + UAE Pass │ Email only         │
+  │ ID document            │ Emirates ID      │ Passport           │
+  │ Phone number           │ +971 (UAE)       │ Any country code   │
+  │ Payment                │ Telr + Stripe    │ Stripe only        │
+  │ BNPL (Tabby/Tamara)    │ Available        │ Not shown          │
+  │ Insurance              │ Available        │ Not shown          │
+  │ Prescription type      │ DHA e-prescrip.  │ PDF + QR code      │
+  │ Post-visit delivery    │ In-app + email   │ Email (priority)   │
+  │ Invoice                │ AED invoice      │ AED + intl format  │
+  │ Data residency         │ UAE (PDPL)       │ UAE (PDPL)         │
+  │ Medical journal        │ Persistent       │ Persistent         │
+  └────────────────────────┴──────────────────┴────────────────────┘
+
+  Note: Both resident and tourist records are stored identically in
+  PostgreSQL and S3. patient_type flag drives UI differences only.
+```
+
+---
+
+## 6. Doctor Consultation Flow
+
 
 ```
   ┌─────────────────────────────────────────────────────────────────┐
@@ -481,7 +656,7 @@
 
 ---
 
-## 6. Video Call Setup Flow
+## 7. Video Call Setup Flow
 
 ```
   PATIENT clicks "Join Video Call"
@@ -544,7 +719,7 @@
 
 ---
 
-## 7. Payment Flow
+## 8. Payment Flow
 
 ```
   Patient confirms booking  →  POST /api/payments/checkout
@@ -597,7 +772,7 @@
 
 ---
 
-## 8. File Upload Flow
+## 9. File Upload Flow
 
 (Patient uploads symptom image; doctor shares document)
 
@@ -671,7 +846,7 @@
 
 ---
 
-## 9. Notification Flow
+## 10. Notification Flow
 
 ```
   ─── TRIGGER EVENTS ──────────────────────────────────────────────
@@ -739,7 +914,7 @@
 
 ---
 
-## 10. Data Storage Map
+## 11. Data Storage Map
 
 ```
   ┌─────────────────────────────────────────────────────────────────┐
@@ -807,7 +982,7 @@
 
 ---
 
-## 11. Infrastructure & Containers
+## 12. Infrastructure & Containers
 
 ```
   ┌─────────────────────────────────────────────────────────────────┐
@@ -843,11 +1018,13 @@
   │   │  service │  │  records-svc │  │  service     │            │
   │   │  x2 pods │  │  x2 pods     │  │  x2 pods     │            │
   │   └──────────┘  └──────────────┘  └──────────────┘            │
-  │   ┌──────────┐  ┌──────────────┐                               │
-  │   │  media-  │  │  admin-      │                               │
-  │   │  service │  │  service     │                               │
-  │   │  x2 pods │  │  x1 pod      │                               │
-  │   └──────────┘  └──────────────┘                               │
+  │   ┌──────────┐  ┌──────────────┐  ┌──────────────┐            │
+  │   │  media-  │  │  admin-      │  │  realtime-   │            │
+  │   │  service │  │  service     │  │  service     │            │
+  │   │  x2 pods │  │  x1 pod      │  │  x2 pods     │            │
+  │   └──────────┘  └──────────────┘  └──────────────┘            │
+  │                                   WebSocket server             │
+  │                                   Redis Pub/Sub subscriber     │
   │                                                                 │
   │   ─── MANAGED SERVICES (outside cluster) ───────────────────   │
   │                                                                 │
@@ -894,7 +1071,7 @@
 
 ---
 
-## 12. UAE Compliance Flow
+## 13. UAE Compliance Flow
 
 ```
   PATIENT REGISTRATION — IDENTITY VERIFICATION

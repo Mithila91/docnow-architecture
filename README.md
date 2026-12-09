@@ -24,4 +24,4 @@ Architecture, data flow diagrams, and technical decisions for the DocNow UAE dig
 
 ## Related
 
-- Mock-up / prototype: `../docnowmock`
+- Mock-up / prototype: `https://github.com/Halle1235/docnowmock`

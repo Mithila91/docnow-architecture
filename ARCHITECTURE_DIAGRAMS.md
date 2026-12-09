@@ -363,7 +363,7 @@
   │   "Estimated wait: ~8 minutes"                                  │
   │   "A doctor will join you shortly"                              │
   │                                                                 │
-  │   ← Realtime updates via Supabase Realtime subscription         │
+  │   ← Realtime updates via WebSocket (realtime-service)           │
   │                                                                 │
   │   [ Cancel and get a refund ]                                   │
   └─────────────────────────────────────────────────────────────────┘
@@ -700,12 +700,12 @@
   ┌─────────┐  ┌──────────┐  ┌──────────────┐  ┌──────────────┐
   │  EMAIL  │  │   SMS    │  │  WEB PUSH    │  │  REALTIME    │
   │         │  │          │  │  (PWA)       │  │              │
-  │ Resend  │  │ Unifonic │  │ Web Push API │  │ Supabase     │
-  │ API     │  │ API      │  │ VAPID keys   │  │ Realtime     │
+  │ Resend  │  │ Unifonic │  │ Web Push API │  │ realtime-    │
+  │ API     │  │ API      │  │ VAPID keys   │  │ service      │
   │         │  │          │  │              │  │ (WebSocket)  │
   │ EN + AR │  │ EN + AR  │  │ Desktop ✓    │  │              │
-  │ templ.  │  │ +971     │  │ Android ✓    │  │ Patient WR   │
-  │         │  │          │  │ iOS* ✓       │  │ Doctor dash  │
+  │ templ.  │  │ +971     │  │ Android ✓    │  │ Redis        │
+  │         │  │          │  │ iOS* ✓       │  │ Pub/Sub      │
   └─────────┘  └──────────┘  └──────────────┘  └──────────────┘
                               * iOS: requires PWA
                                 installed to home screen
@@ -714,18 +714,25 @@
 
   REALTIME DETAIL  (doctor dashboard / patient waiting room)
 
-  Client browser                   Supabase Realtime
-       │                                 │
-       │  Subscribe to channel:          │
-       │  "consultation:{id}"            │
-       │ ─────────────────────────────► │
-       │                                 │
-  DB row changes (consultation)          │
-       │                                 │
-       │ ◄───── push event ─────────── │
-       │  { status: "claimed",           │
-       │    doctor: { name, avatar } }   │
-       │                                 │
+  Client browser            realtime-service         Redis
+       │                      (Node.js ws)           Pub/Sub
+       │                           │                    │
+       │  WS connect +             │                    │
+       │  subscribe:               │                    │
+       │  "rt:consultation:{id}"   │                    │
+       │ ────────────────────────► │                    │
+       │                           │  SUBSCRIBE         │
+       │                           │ ─────────────────► │
+       │                           │                    │
+  consultation-service             │   PUBLISH event    │
+  updates DB row          ─────────────────────────────►│
+  → publishes to Redis             │                    │
+                                   │ ◄── push event ── │
+                                   │  { status: "claimed",
+                                   │    doctor: {...} }
+       │ ◄────────────────────── │
+       │  WS message received      │
+       │                           │
   UI updates immediately
   (no polling needed)
 ```
@@ -1017,14 +1024,17 @@
                          status=pending   notify doctor
                                          send SMS patient
 
-  /waiting-room ───────► SSR page        Realtime sub ◄──────── Supabase
-                         (queue position) (WebSocket)             Realtime
+  /waiting-room ───────► SSR page        WS connect  ◄──────── realtime-
+                         (queue position) realtime-svc           service
+                                          subscribes             (Redis
+                                                                 Pub/Sub)
 
   Doctor claims ──────────────────────── Consult Svc
   patient                                RPC: claim()
+                                         → publish to Redis
 
-  Realtime push ◄─────────────────────── Supabase RT
-  "Dr. Ahmed ready"
+  Realtime push ◄─────────────────────── realtime-svc
+  "Dr. Ahmed ready"                      (WS message)
 
   Click "Join call" ───► /api/call/join ► Consult Svc ───────► Daily.co
                          Returns token                           API

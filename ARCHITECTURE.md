@@ -1,7 +1,7 @@
 # DocNow — UAE Digital Healthcare Platform: Full System Architecture
 
 > Version 1.0 — Based on existing mock-up analysis  
-> Stack: TypeScript · Next.js (frontend) · Node.js (backend) · PostgreSQL · Supabase/self-hosted
+> Stack: TypeScript · Next.js (frontend) · Node.js (backend) · PostgreSQL · Redis · AWS
 
 ---
 
@@ -52,7 +52,8 @@
    │              │                │
 ┌──▼───────┐ ┌───▼──────┐ ┌──────▼──────────┐
 │ Auth     │ │ Core API  │ │ Realtime / WS   │
-│ Service  │ │ (Node.js) │ │ (Supabase / WS) │
+│ Service  │ │ (Node.js) │ │ Redis Pub/Sub   │
+│          │ │           │ │ + WS Service    │
 └──┬───────┘ └───┬───────┘ └──────┬──────────┘
    │             │                │
 ┌──▼─────────────▼────────────────▼──────────────────────────────────┐
@@ -181,7 +182,7 @@ app/
 | Auth state | next-auth v5 session | Shared server + client |
 | Local form state | React Hook Form + Zod | Never persisted to localStorage |
 | Global UI state | Zustand (minimal) | Modals, drawers only |
-| Realtime | Supabase Realtime or native WebSocket | Queue updates, call status |
+| Realtime | Redis Pub/Sub → WebSocket service | Queue updates, call status |
 
 ---
 
@@ -199,7 +200,8 @@ services/
 ├── doctor-service/        # Profiles, verification, availability
 ├── medical-records-svc/   # Journals, prescriptions, visit summaries
 ├── payment-service/       # Checkout, refunds, invoicing
-├── notification-service/  # Email, SMS, push notifications
+├── notification-service/  # Email, SMS, Web Push notifications
+├── realtime-service/      # WebSocket server — subscribes to Redis Pub/Sub, pushes to browsers
 ├── media-service/         # Upload signing, CDN delivery, virus scanning
 └── admin-service/         # Role management, analytics, audit log queries
 
@@ -220,7 +222,7 @@ packages/
 
 ### API framework
 
-**Hono** (or Fastify) — TypeScript-first, edge-compatible, faster than Express, natural fit with the existing Deno edge functions if you keep Supabase.
+**Hono** (or Fastify) — TypeScript-first, edge-compatible, faster than Express, natural fit for a clean Node.js microservice stack.
 
 ---
 
@@ -293,7 +295,7 @@ UAE Pass is the national digital identity of the UAE (similar to BankID in Swede
 
 ### Primary database: PostgreSQL
 
-Hosted on **AWS RDS Multi-AZ** (UAE region: `me-south-1` Bahrain, closest to UAE) or **Supabase Pro** (also hosted in Frankfurt/Virginia with GDPR-aware settings — check UAE PDPL compliance).
+Hosted on **AWS RDS Multi-AZ** (UAE region: `me-south-1` Bahrain, closest to UAE). Managed by AWS — automated backups, point-in-time recovery, automatic failover.
 
 **UAE-specific note:** UAE Personal Data Protection Law (PDPL, Federal Decree No. 45 of 2021) requires that health data of UAE residents be stored within the UAE or in countries with equivalent protection. Use **AWS me-south-1 (Bahrain)** or evaluate **Azure UAE North (Abu Dhabi)** for full in-country residency.
 
@@ -511,14 +513,27 @@ Every paid consultation generates a PDF invoice:
 
 ### Real-time channels
 
+Realtime is handled by a dedicated **realtime-service** (Node.js, `ws` library). Services publish events to Redis Pub/Sub channels; the realtime-service subscribes and forwards to connected browser clients over WebSocket.
+
 ```
-Channel                  | Protocol      | Use case
-─────────────────────────|───────────────|──────────────────────────────
-Queue position updates   | Supabase RT   | Patient waiting room
-Doctor receives booking  | Supabase RT   | Doctor dashboard
-Call status changes      | Supabase RT   | Both call participants
-Admin alerts             | Supabase RT   | New doctor applications
+Channel                  | Redis key pattern              | Use case
+─────────────────────────|────────────────────────────────|──────────────────────
+Queue position updates   | rt:consultation:{id}           | Patient waiting room
+Doctor receives booking  | rt:doctor:{doctorId}:queue     | Doctor dashboard
+Call status changes      | rt:consultation:{id}:call      | Both call participants
+Admin alerts             | rt:admin:doctor_applications   | New doctor applications
 ```
+
+Any service pushes an event:
+```typescript
+// Inside consultation-service, after a claim:
+await redis.publish(`rt:consultation:${id}`, JSON.stringify({
+  event: "consultation.claimed",
+  doctor: { name, avatarUrl },
+}));
+```
+
+The realtime-service receives it and pushes to any browser holding that WebSocket channel.
 
 ### Push notifications
 
@@ -668,8 +683,8 @@ interface DataBreach {
 │  └──────────────┘    └──────────────┘                  │
 │                                                         │
 │  ┌──────────────┐    ┌──────────────┐                  │
-│  │  AWS S3 /    │    │  Cloudflare  │  Storage &        │
-│  │  Supabase    │    │  R2 / CDN    │  CDN              │
+│  │  AWS S3      │    │  Cloudflare  │  Storage &        │
+│  │  (me-south-1)│    │  R2 / CDN    │  CDN              │
 │  └──────────────┘    └──────────────┘                  │
 │                                                         │
 │  ┌──────────────┐    ┌──────────────┐                  │
@@ -1211,7 +1226,7 @@ Use semantic codes (not just HTTP status) so the frontend can display localised 
 - [ ] Set up monorepo (Turborepo)
 - [ ] Extract shared types to `packages/shared-types`
 - [ ] Set up Next.js app (migrate existing React pages)
-- [ ] Implement httpOnly cookie auth (replace Supabase browser auth)
+- [ ] Implement httpOnly cookie auth (custom auth-service, replaces mock-up's Supabase Auth)
 - [ ] Set up AWS infrastructure (Terraform): RDS, S3, Redis, ECR
 - [ ] Containerise first service (consultation-service)
 - [ ] GitHub Actions CI pipeline

@@ -1019,9 +1019,24 @@ Web Push on iOS requires the PWA to be **installed to the home screen** (iOS 16.
 2. Display install instructions (iOS: Share → Add to Home Screen)
 3. SMS notification (Unifonic) always fires as a fallback — covers un-installed users
 
-### No App Store needed (initially)
+### Phase 2 — Capacitor App Store wrapper
 
-PWA avoids Apple/Google review cycles, which can be slow for healthcare apps requiring "Special Categories" review. If a native App Store presence becomes important for discoverability or marketing later, a thin Capacitor wrapper around the same Next.js app can be shipped without rewriting anything.
+PWA is the starting point. In Phase 2, the same Next.js app is wrapped with **Capacitor** and submitted to the Apple App Store and Google Play Store. No rewrite — Capacitor renders the web app in a native WebView and exposes native device APIs via plugins.
+
+```
+npx cap add ios      # generates /ios Xcode project
+npx cap add android  # generates /android Gradle project
+npx cap sync         # copies built web app into native projects
+```
+
+This gives us:
+- Reliable iOS push notifications via APNs (solves the main PWA/iOS weakness)
+- App Store listing — trust signal in the UAE healthcare market
+- Biometric auth plugin (`@capacitor/biometrics`)
+- Camera plugin (`@capacitor/camera`) for better image capture
+- Background notifications for appointment reminders
+
+> See `PLATFORM_DECISION.md` for the full comparison of PWA vs Native vs Capacitor and the open questions the team needs to answer before Phase 2 begins.
 
 ---
 
@@ -1231,14 +1246,18 @@ Use semantic codes (not just HTTP status) so the frontend can display localised 
 - [ ] Containerise first service (consultation-service)
 - [ ] GitHub Actions CI pipeline
 
-### Phase 2 — Core features (months 3–4)
+### Phase 2 — Core features + App Store (months 3–5)
 
 - [ ] Implement S3 file upload flow (replace WebRTC file sharing)
 - [ ] Integrate Telr payments (replace placeholder)
 - [ ] Structured prescriptions (PDF generation with WeasyPrint/Puppeteer)
 - [ ] SMS notifications (Unifonic)
 - [ ] Appointment scheduling (slots, calendar)
-- [ ] Dubai / UAE Pass OIDC integration
+- [ ] UAE Pass OIDC integration
+- [ ] Capacitor iOS + Android wrapper (same Next.js codebase)
+- [ ] Switch iOS push to APNs via Capacitor plugin
+- [ ] Submit to Apple App Store + Google Play Store
+- [ ] Apple Developer account + DHA/MOH license number ready for App Store listing
 
 ### Phase 3 — Compliance & launch readiness (months 5–6)
 

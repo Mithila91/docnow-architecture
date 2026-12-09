@@ -4,10 +4,11 @@ Architecture, data flow diagrams, and technical decisions for the DocNow UAE dig
 
 ## Documents
 
-| File | Description |
-|---|---|
-| [ARCHITECTURE.md](./ARCHITECTURE.md) | Full system architecture — all 20 sections covering stack decisions, clean architecture layers, auth, data storage, payments, UAE compliance, containerization, CI/CD, and migration plan |
-| [ARCHITECTURE_DIAGRAMS.md](./ARCHITECTURE_DIAGRAMS.md) | ASCII flow diagrams — system overview, auth flows, booking flow, video call setup, payment flow, file upload, notifications, infrastructure, and UAE compliance flows |
+| File | Description | Audience |
+|---|---|---|
+| [PLATFORM_DECISION.md](./PLATFORM_DECISION.md) | PWA vs Native vs Capacitor — comparison table, UAE market analysis, recommendation, open questions. **Share this with the team for the platform decision.** | Whole team |
+| [ARCHITECTURE.md](./ARCHITECTURE.md) | Full system architecture — stack decisions, clean architecture layers, auth, data storage, payments, UAE compliance, containerization, CI/CD, migration plan | Engineering |
+| [ARCHITECTURE_DIAGRAMS.md](./ARCHITECTURE_DIAGRAMS.md) | ASCII flow diagrams — system overview, auth flows, booking flow, video call, payment, file upload, notifications, infrastructure, UAE compliance | Engineering |
 
 ## Quick reference
 

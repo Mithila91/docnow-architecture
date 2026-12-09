@@ -35,8 +35,8 @@
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
 │                        CLIENT LAYER                                  │
-│  Next.js Web App   ·   React Native App (iOS / Android)             │
-│  (patients, doctors, admins)                                         │
+│         Next.js Web App  (desktop browser · mobile browser · PWA)   │
+│                    (patients, doctors, admins)                        │
 └───────────────────────────┬─────────────────────────────────────────┘
                             │  HTTPS / WSS
 ┌───────────────────────────▼─────────────────────────────────────────┐
@@ -522,15 +522,15 @@ Admin alerts             | Supabase RT   | New doctor applications
 
 ### Push notifications
 
-For the mobile app (and PWA):
+The app is a PWA — Web Push API covers all platforms when the user has installed the app to their home screen.
 
-| Platform | Service |
-|---|---|
-| iOS | APNs via Firebase Cloud Messaging (FCM) |
-| Android | FCM |
-| Web PWA | Web Push API |
+| Platform | Service | Condition |
+|---|---|---|
+| Desktop browser | Web Push API | Always works |
+| Android browser | Web Push API | Always works |
+| iOS Safari | Web Push API | Requires PWA installed to home screen (iOS 16.4+) |
 
-Managed by **notification-service** which wraps FCM and Web Push in one interface.
+Managed by **notification-service** using the Web Push protocol (VAPID keys). Falls back to SMS (Unifonic) for the critical "doctor is ready" event — SMS works regardless of install state.
 
 ### SMS notifications (UAE)
 
@@ -948,38 +948,65 @@ Audit logs must be:
 
 ## 17. Mobile Strategy
 
-### Recommended: React Native with Expo
+### Approach: Progressive Web App (PWA)
 
-Share maximum code with the Next.js web app via the shared packages.
+No React Native or Expo. The Next.js web app is the app — on desktop, mobile browser, and installable as a PWA. This covers all patients who access via computer (a primary use case) and mobile users equally, with no App Store submission required.
+
+### PWA configuration (Next.js)
 
 ```
-packages/
-├── shared-types/          # Already shared between services
-├── shared-ui/             # Design tokens, base components (using NativeWind)
-└── shared-api/            # API client (TanStack Query, shared hooks)
+// next.config.ts
+import withPWA from "next-pwa";
 
-apps/
-├── web/                   # Next.js
-└── mobile/                # Expo (React Native)
-    ├── ios/
-    └── android/
+export default withPWA({
+  dest: "public",
+  register: true,
+  skipWaiting: true,
+  runtimeCaching: [...],  // cache patient journal for offline read
+});
 ```
 
-### Mobile-specific considerations
+```
+// public/manifest.json
+{
+  "name": "DocNow",
+  "short_name": "DocNow",
+  "description": "See a doctor online — UAE",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0057A8",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
+```
 
-- **Biometric auth:** Face ID / Touch ID via `expo-local-authentication`
-- **Push notifications:** `expo-notifications` → FCM/APNs
-- **Daily.co mobile SDK:** `@daily-co/react-native-daily-js` for video calls
-- **Camera for image upload:** `expo-image-picker` with EXIF stripping
-- **Background tasks:** Appointment reminders via background fetch
-- **Offline:** Cache patient's own records for offline read (no writes offline)
+### PWA capabilities used
 
-### App Store compliance
+| Feature | Implementation | Notes |
+|---|---|---|
+| Install to home screen | Web App Manifest | Show install prompt at end of booking |
+| Push notifications | Web Push API + VAPID | Falls back to SMS on iOS if not installed |
+| Camera / image upload | `<input type="file" capture="environment">` | Works on iOS Safari + Android Chrome |
+| Biometric login | Web Authentication API (WebAuthn) | Face ID / Touch ID in Safari + Chrome |
+| Offline read | Service Worker + Cache API | Patient's own journal cached locally |
+| Video calls | Daily.co JS SDK (WebRTC) | Runs natively in mobile browsers |
+| Background sync | Service Worker Background Sync | Queue failed requests when offline |
 
-Both Apple App Store and Google Play have specific guidelines for medical/health apps:
-- Must display DHA/MOH license number in the app listing
-- Privacy policy must explicitly mention health data handling
-- May require Apple's "Special Categories" review for medical apps
+### iOS push notification caveat
+
+Web Push on iOS requires the PWA to be **installed to the home screen** (iOS 16.4+, Safari only). Strategy:
+
+1. After successful booking, show: "Add DocNow to your home screen to get notified when your doctor is ready"
+2. Display install instructions (iOS: Share → Add to Home Screen)
+3. SMS notification (Unifonic) always fires as a fallback — covers un-installed users
+
+### No App Store needed (initially)
+
+PWA avoids Apple/Google review cycles, which can be slow for healthcare apps requiring "Special Categories" review. If a native App Store presence becomes important for discoverability or marketing later, a thin Capacitor wrapper around the same Next.js app can be shipped without rewriting anything.
 
 ---
 
@@ -1207,7 +1234,7 @@ Use semantic codes (not just HTTP status) so the frontend can display localised 
 - [ ] Penetration test
 - [ ] DHA telemedicine platform registration
 - [ ] VAT-compliant invoice generation (EN + AR)
-- [ ] React Native mobile app (Expo)
+- [ ] PWA manifest + service worker (install prompt, offline journal cache)
 
 ### Phase 4 — Scale & grow (months 7+)
 
@@ -1232,8 +1259,9 @@ Use semantic codes (not just HTTP status) so the frontend can display localised 
 | Auth tokens | httpOnly cookies, short-lived JWT | XSS protection |
 | Video | Daily.co (adapter pattern) | Already integrated, swap-safe |
 | Payments | Telr (primary) + Stripe | UAE acquirer + international |
-| Notifications | Resend + Unifonic SMS + FCM | Coverage across all channels |
+| Notifications | Resend + Unifonic SMS + Web Push | Coverage across all channels; SMS fallback for iOS |
 | Containers | Docker + Kubernetes (EKS) | Production-grade orchestration |
 | IaC | Terraform | Reproducible, auditable infra |
-| Monorepo | Turborepo | Shared types web+mobile+backend |
+| Monorepo | Turborepo | Shared types between Next.js and backend services |
+| Mobile | PWA (Next.js + next-pwa) | No React Native — one codebase for desktop + mobile |
 | Compliance | DHA/MOH + UAE PDPL | Non-negotiable for market access |

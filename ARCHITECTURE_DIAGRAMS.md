@@ -106,8 +106,8 @@
   THIRD-PARTY SERVICES
   ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌────────────┐
   │ Daily.co │ │  Telr /  │ │  Resend  │ │Unifonic  │ │  UAE Pass  │
-  │  (video  │ │  Stripe  │ │ (email)  │ │  (SMS)   │ │  (nat. ID) │
-  │  calls)  │ │ (payment)│ │          │ │          │ │            │
+  │  (video  │ │  Stripe  │ │ (email)  │ │  (SMS +  │ │  (nat. ID) │
+  │  calls)  │ │ (payment)│ │          │ │ Web Push)│ │            │
   └──────────┘ └──────────┘ └──────────┘ └──────────┘ └────────────┘
 ```
 
@@ -697,16 +697,19 @@
        ┌──────┴──────────────────────────────────┐
        │              │              │            │
        ▼              ▼              ▼            ▼
-  ┌─────────┐  ┌──────────┐  ┌──────────┐  ┌──────────────┐
-  │  EMAIL  │  │   SMS    │  │  PUSH    │  │  REALTIME    │
-  │         │  │          │  │          │  │              │
-  │ Resend  │  │ Unifonic │  │ Firebase │  │ Supabase     │
-  │ API     │  │ API      │  │ FCM      │  │ Realtime     │
-  │         │  │          │  │          │  │ (WebSocket)  │
-  │ EN + AR │  │ EN + AR  │  │ iOS/AND  │  │              │
-  │ templ.  │  │ +971     │  │ Web PWA  │  │ Patient WR   │
-  └─────────┘  └──────────┘  └──────────┘  │ Doctor dash  │
-                                            └──────────────┘
+  ┌─────────┐  ┌──────────┐  ┌──────────────┐  ┌──────────────┐
+  │  EMAIL  │  │   SMS    │  │  WEB PUSH    │  │  REALTIME    │
+  │         │  │          │  │  (PWA)       │  │              │
+  │ Resend  │  │ Unifonic │  │ Web Push API │  │ Supabase     │
+  │ API     │  │ API      │  │ VAPID keys   │  │ Realtime     │
+  │         │  │          │  │              │  │ (WebSocket)  │
+  │ EN + AR │  │ EN + AR  │  │ Desktop ✓    │  │              │
+  │ templ.  │  │ +971     │  │ Android ✓    │  │ Patient WR   │
+  │         │  │          │  │ iOS* ✓       │  │ Doctor dash  │
+  └─────────┘  └──────────┘  └──────────────┘  └──────────────┘
+                              * iOS: requires PWA
+                                installed to home screen
+                              SMS = fallback for all iOS users
   ─────────────────────────────────────────────────────────────────
 
   REALTIME DETAIL  (doctor dashboard / patient waiting room)
